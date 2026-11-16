@@ -8,6 +8,7 @@ from app.database import engine, Base, SessionLocal, get_db
 from app.models import Song, Artist, Playlist, Review
 from app.seed import seed_database
 from app.auth import router as auth_router
+from app.routers.music import router as music_router
 
 # Konfiguracja zapisywania logów do pliku app.log (Kryterium: Inne - zapisywanie logów do pliku)
 logging.basicConfig(
@@ -39,7 +40,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="PulseWave - Music Streaming & Multi-Protocol App",
     description="Projekt wykorzystujący HTTP REST, Cookies, WebSocket, SSE oraz MQTT",
-    version="0.2.0",
+    version="0.3.0",
     lifespan=lifespan,
 )
 
@@ -56,8 +57,9 @@ async def log_http_requests(request: Request, call_next):
     return response
 
 
-# Podpięcie routera autoryzacji REST (Etap 2)
+# Podpięte routery (Etap 2 i Etap 3)
 app.include_router(auth_router)
+app.include_router(music_router)
 
 
 @app.get("/api/health")
@@ -65,7 +67,7 @@ def health_check(db: Session = Depends(get_db)):
     """Endpoint diagnostyczny sprawdzający stan bazy danych."""
     return {
         "status": "ok",
-        "stage": "Etap 2 - Autoryzacja REST, JWT, bcrypt i Role gotowe",
+        "stage": "Etap 3 - Pełny CRUD (x4), Wyszukiwanie wzorca i Ciasteczka gotowe",
         "counts": {
             "artists": db.query(Artist).count(),
             "songs": db.query(Song).count(),
