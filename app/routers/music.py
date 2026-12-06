@@ -86,6 +86,33 @@ def create_song(payload: SongCreate, admin: User = Depends(require_admin), db: S
     return song
 
 
+def _parse_music_taste(request: Request) -> dict[str, int]:
+    """Bezpiecznie odczytuje słownik wag gatunków z ciasteczka music_taste."""
+    taste_cookie = request.cookies.get("music_taste")
+    if not taste_cookie:
+        return {}
+    try:
+        parsed = json.loads(taste_cookie)
+        if isinstance(parsed, dict):
+            return {str(k): int(v) for k, v in parsed.items()}
+    except Exception:
+        pass
+    return {}
+
+
+@router.get("/taste")
+def get_music_taste(request: Request):
+    """Zwraca aktualne preferencje gatunkowe zapisane w ciasteczku music_taste."""
+    return {"music_taste": _parse_music_taste(request)}
+
+
+@router.delete("/taste")
+def reset_music_taste(response: Response):
+    """Czyści ciasteczko music_taste i resetuje rekomendacje gatunkowe."""
+    response.delete_cookie("music_taste")
+    return {"message": "Zresetowano preferencje gatunkowe (ciasteczko music_taste usunięte).", "music_taste": {}}
+
+
 @router.get("/songs", response_model=List[SongResponse])
 def get_songs(request: Request, db: Session = Depends(get_db)):
     """
@@ -94,29 +121,14 @@ def get_songs(request: Request, db: Session = Depends(get_db)):
     najczęściej słucha, otrzymują wyższy priorytet i trafiają na samą górę listy!
     """
     songs = db.query(Song).all()
-    
-    # Odczytujemy ciasteczko music_taste (np. {"RNB": 5, "EDM": 2})
-    taste_cookie = request.cookies.get("music_taste")
-    taste_scores = {}
-    if taste_cookie:
-        try:
-            taste_scores = json.loads(taste_cookie)
-        except Exception:
-            taste_scores = {}
+    taste_scores = _parse_music_taste(request)
 
-    response_songs = []
-    for song in songs:
-        # Obliczamy wynik rekomendacji bazując na ciasteczku
-        score = taste_scores.get(song.genre, 0)
-        song_data = SongResponse.from_orm(song)
-        song_data.recommended_score = score
-        response_songs.append((score, song))
-
+    scored_songs = [(taste_scores.get(song.genre, 0), song) for song in songs]
     # Sortujemy malejąco wg wyniku z ciasteczka (najwyższe trafienia na górze), a potem wg liczby odtworzeń
-    response_songs.sort(key=lambda x: (x[0], x[1].plays_count), reverse=True)
-    
+    scored_songs.sort(key=lambda x: (x[0], x[1].plays_count), reverse=True)
+
     sorted_result = []
-    for score, song in response_songs:
+    for score, song in scored_songs:
         s_res = SongResponse.from_orm(song)
         s_res.recommended_score = score
         sorted_result.append(s_res)
@@ -125,7 +137,7 @@ def get_songs(request: Request, db: Session = Depends(get_db)):
 
 
 @router.get("/songs/search", response_model=List[SongResponse])
-def search_songs(q: str = Query(..., min_length=1), db: Session = Depends(get_db)):
+def search_songs(request: Request, q: str = Query(..., min_length=1), db: Session = Depends(get_db)):
     """
     Wyszukiwanie danych wg wzorca (HTTP - 0.3 pkt).
     Wyszukuje podciąg w tytule piosenki, gatunku, albumie lub nazwisku artysty (case-insensitive).
@@ -138,8 +150,17 @@ def search_songs(q: str = Query(..., min_length=1), db: Session = Depends(get_db
         (Song.album.ilike(search_pattern)) |
         (Artist.name.ilike(search_pattern))
     ).all()
-    
-    return songs
+
+    taste_scores = _parse_music_taste(request)
+    scored_songs = [(taste_scores.get(song.genre, 0), song) for song in songs]
+    scored_songs.sort(key=lambda x: (x[0], x[1].plays_count), reverse=True)
+
+    result = []
+    for score, song in scored_songs:
+        s_res = SongResponse.from_orm(song)
+        s_res.recommended_score = score
+        result.append(s_res)
+    return result
 
 
 @router.post("/songs/{song_id}/play")
@@ -151,18 +172,11 @@ def play_song(song_id: int, request: Request, response: Response, db: Session = 
     song = db.query(Song).filter(Song.id == song_id).first()
     if not song:
         raise HTTPException(status_code=404, detail="Utwór nie został znaleziony.")
-    
+
     song.plays_count += 1
     db.commit()
 
-    # Odczytujemy aktualne ciasteczko music_taste
-    taste_cookie = request.cookies.get("music_taste")
-    taste_scores = {}
-    if taste_cookie:
-        try:
-            taste_scores = json.loads(taste_cookie)
-        except Exception:
-            taste_scores = {}
+    taste_scores = _parse_music_taste(request)
 
     # Zwiększamy wagę gatunku o 1
     current_genre = song.genre
@@ -179,6 +193,7 @@ def play_song(song_id: int, request: Request, response: Response, db: Session = 
     return {
         "message": f"Odtworzono utwór '{song.title}'",
         "genre": current_genre,
+        "plays_count": song.plays_count,
         "updated_music_taste": taste_scores
     }
 
@@ -189,8 +204,14 @@ def update_song(song_id: int, payload: SongUpdate, admin: User = Depends(require
     song = db.query(Song).filter(Song.id == song_id).first()
     if not song:
         raise HTTPException(status_code=404, detail="Utwór nie został znaleziony.")
-    
-    for key, value in payload.dict(exclude_unset=True).items():
+
+    updates = payload.dict(exclude_unset=True)
+    if "artist_id" in updates and updates["artist_id"] is not None:
+        artist = db.query(Artist).filter(Artist.id == updates["artist_id"]).first()
+        if not artist:
+            raise HTTPException(status_code=404, detail="Podany artysta nie istnieje.")
+
+    for key, value in updates.items():
         setattr(song, key, value)
     db.commit()
     db.refresh(song)
