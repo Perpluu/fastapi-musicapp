@@ -234,8 +234,13 @@
         overlay.classList.add("hidden");
         embedWrap.classList.remove("hidden");
 
+        const params = new URLSearchParams({ autoplay: "1", rel: "0" });
+        if (window.location.protocol === "http:" || window.location.protocol === "https:") {
+            params.set("origin", window.location.origin);
+        }
+
         const iframe = document.createElement("iframe");
-        iframe.src = `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?autoplay=1&rel=0`;
+        iframe.src = `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?${params.toString()}`;
         iframe.title = `Odtwarzacz YouTube: ${song.title}`;
         iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
         iframe.allowFullscreen = true;

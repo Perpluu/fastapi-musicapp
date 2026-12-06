@@ -5,8 +5,30 @@ from app.models import User, Artist, Song, Playlist, Review
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
+BROKEN_TO_VERIFIED_YOUTUBE_URLS = {
+    "https://www.youtube.com/watch?v=kR5N7O7eb3I": "https://www.youtube.com/watch?v=Z44awVe3fyg",
+    "https://www.youtube.com/watch?v=F_dK2f4A5fQ": "https://www.youtube.com/watch?v=xr-IZmMZYM8",
+    "https://www.youtube.com/watch?v=6gRj2G1w3E0": "https://www.youtube.com/watch?v=WsPfSXJaelk",
+    "https://www.youtube.com/watch?v=yY7iM7_1w7A": "https://www.youtube.com/watch?v=b7zOs7QfhNY",
+    "https://www.youtube.com/watch?v=kM9W5F8G5vA": "https://www.youtube.com/watch?v=xCZuaSSL7Ws",
+}
+
+
+def repair_broken_youtube_urls(db: Session):
+    """Naprawia nieaktywne linki YouTube ze starszej wersji seeda w istniejącej bazie."""
+    updated = False
+    for old_url, new_url in BROKEN_TO_VERIFIED_YOUTUBE_URLS.items():
+        songs = db.query(Song).filter(Song.youtube_url == old_url).all()
+        for song in songs:
+            song.youtube_url = new_url
+            updated = True
+    if updated:
+        db.commit()
+
+
 def seed_database(db: Session):
     if db.query(User).first():
+        repair_broken_youtube_urls(db)
         return
 
     admin_user = User(
@@ -48,7 +70,7 @@ def seed_database(db: Session):
             genre="RNB/SOUL",
             album="Single",
             duration_sec=164,
-            youtube_url="https://www.youtube.com/watch?v=kR5N7O7eb3I",
+            youtube_url="https://www.youtube.com/watch?v=Z44awVe3fyg",
             artist_id=artists_map["Avenoir"].id,
             plays_count=15,
         ),
@@ -57,7 +79,7 @@ def seed_database(db: Session):
             genre="RNB",
             album="Sonder Son",
             duration_sec=206,
-            youtube_url="https://www.youtube.com/watch?v=F_dK2f4A5fQ",
+            youtube_url="https://www.youtube.com/watch?v=xr-IZmMZYM8",
             artist_id=artists_map["Brent Faiyaz"].id,
             plays_count=22,
         ),
@@ -66,7 +88,7 @@ def seed_database(db: Session):
             genre="RNB",
             album="PARTYNEXTDOOR TWO",
             duration_sec=315,
-            youtube_url="https://www.youtube.com/watch?v=6gRj2G1w3E0",
+            youtube_url="https://www.youtube.com/watch?v=WsPfSXJaelk",
             artist_id=artists_map["PARTYNEXTDOOR"].id,
             plays_count=19,
         ),
@@ -75,7 +97,7 @@ def seed_database(db: Session):
             genre="RAP",
             album="OCTANE",
             duration_sec=210,
-            youtube_url="https://www.youtube.com/watch?v=yY7iM7_1w7A",
+            youtube_url="https://www.youtube.com/watch?v=b7zOs7QfhNY",
             artist_id=artists_map["Don Toliver"].id,
             plays_count=12,
         ),
@@ -129,7 +151,7 @@ def seed_database(db: Session):
             genre="LATINO",
             album="Single",
             duration_sec=192,
-            youtube_url="https://www.youtube.com/watch?v=kM9W5F8G5vA",
+            youtube_url="https://www.youtube.com/watch?v=xCZuaSSL7Ws",
             artist_id=artists_map["Sky Rompiendo, Feid, Myke Towers"].id,
             plays_count=25,
         ),
